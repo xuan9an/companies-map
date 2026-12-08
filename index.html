@@ -1,0 +1,982 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Global Companies Strategic &amp; Valuation Map</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-canvas: #0b101b;
+      --bg-panel: rgba(17, 24, 39, 0.92);
+      --border-subtle: rgba(148, 163, 184, 0.16);
+      --text-primary: #f1f5f9;
+      --text-secondary: #94a3b8;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--bg-canvas);
+      color: var(--text-primary);
+      -webkit-font-smoothing: antialiased;
+    }
+    #map-viewport {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      cursor: grab;
+      touch-action: none;
+      background:
+        radial-gradient(circle at 75% 22%, rgba(56, 189, 248, 0.08), transparent 45%),
+        radial-gradient(circle at 24% 78%, rgba(16, 185, 129, 0.06), transparent 45%),
+        var(--bg-canvas);
+    }
+    #map-viewport.dragging { cursor: grabbing; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .company-bubble {
+      transition: fill-opacity 0.18s ease, stroke-width 0.18s ease;
+      cursor: pointer;
+    }
+    .company-bubble:hover {
+      fill-opacity: 0.42 !important;
+    }
+    .company-label {
+      pointer-events: none;
+      user-select: none;
+      font-family: 'Inter', sans-serif;
+    }
+  </style>
+</head>
+<body class="select-none">
+
+  <!-- Top Floating Toolbar -->
+  <header id="top-toolbar" class="fixed top-3 left-3 right-3 z-30 flex flex-col gap-2 pointer-events-none">
+    <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-900/90 backdrop-blur-md border border-slate-700/60 rounded-2xl px-3.5 py-2.5 shadow-2xl pointer-events-auto">
+      <!-- Title & Live Status -->
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-8 h-8 rounded-xl bg-sky-500/15 border border-sky-400/30 flex items-center justify-center shrink-0">
+          <svg class="w-4 h-4 text-sky-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M3 12h18M12 3v18" stroke-opacity="0.55" />
+            <circle cx="16" cy="8" r="2" fill="currentColor" />
+            <circle cx="8" cy="15" r="1.5" fill="currentColor" />
+          </svg>
+        </div>
+        <div class="min-w-0">
+          <h1 class="text-sm sm:text-base font-semibold text-slate-100 truncate leading-tight">Global Companies Strategic &amp; Valuation Map</h1>
+          <div class="flex items-center gap-2 text-[11px] text-slate-400">
+            <span id="status-dot" class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+            <span id="status-text" class="truncate">Loading data…</span>
+            <span class="hidden sm:inline text-slate-600">•</span>
+            <span id="visible-count" class="hidden sm:inline text-slate-400">37 companies</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Search & Action Controls -->
+      <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+        <div class="relative">
+          <svg class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" />
+          </svg>
+          <input
+            id="search-input"
+            type="text"
+            placeholder="Search company, ticker, country…"
+            class="w-44 sm:w-56 pl-8 pr-7 py-1.5 text-xs bg-slate-800/90 border border-slate-700/70 rounded-xl text-slate-100 placeholder-slate-400 focus:outline-none focus:border-sky-400/70 focus:ring-1 focus:ring-sky-400/40"
+          />
+          <button id="clear-search" class="hidden absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 text-xs" title="Clear search">✕</button>
+        </div>
+
+        <!-- Bubble Size Mode Toggle -->
+        <button
+          id="size-mode-btn"
+          class="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-xl bg-slate-800/90 hover:bg-slate-700/90 border border-slate-700/70 text-slate-200 transition"
+          title="Toggle bubble sizing between Market Cap and Uniform"
+        >
+          <svg class="w-3.5 h-3.5 text-sky-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="8" cy="14" r="5" /><circle cx="17" cy="9" r="3" />
+          </svg>
+          <span id="size-mode-label" class="hidden md:inline">Proportional Cap</span>
+        </button>
+
+        <!-- Zoom Controls -->
+        <div class="flex items-center bg-slate-800/90 border border-slate-700/70 rounded-xl overflow-hidden">
+          <button id="zoom-out-btn" class="px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700/80 transition" title="Zoom out">−</button>
+          <span id="zoom-level-text" class="px-2 text-[11px] font-mono text-slate-400 border-x border-slate-700/60">100%</span>
+          <button id="zoom-in-btn" class="px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700/80 transition" title="Zoom in">+</button>
+          <button id="zoom-reset-btn" class="px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-700/80 border-l border-slate-700/60 transition" title="Reset view">Reset</button>
+        </div>
+
+        <!-- Refresh Sheet -->
+        <button
+          id="refresh-btn"
+          class="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 text-sky-300 transition"
+          title="Sync latest data from Google Sheet"
+        >
+          <svg id="refresh-icon" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+            <path d="M3 3v5h5" />
+            <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+            <path d="M16 16h5v5" />
+          </svg>
+          <span class="hidden lg:inline">Refresh Sheet</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Sector Filter Pills -->
+    <div id="sector-pills" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pointer-events-auto pb-0.5"></div>
+  </header>
+
+  <!-- Main SVG Map Canvas -->
+  <main id="map-viewport">
+    <svg id="map-svg" class="w-full h-full block">
+      <defs>
+        <marker id="traj-arrow" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+          <path d="M 0 1 L 8 5 L 0 9 z" fill="rgba(248, 250, 252, 0.55)" />
+        </marker>
+      </defs>
+      <g id="map-world">
+        <g id="grid-layer"></g>
+        <g id="quadrant-layer"></g>
+        <g id="axis-layer"></g>
+        <g id="trajectory-layer"></g>
+        <g id="bubble-layer"></g>
+        <g id="label-layer"></g>
+      </g>
+    </svg>
+  </main>
+
+  <!-- Bottom-Left Compact Legend -->
+  <div class="fixed bottom-3 left-3 z-20 hidden sm:flex items-center gap-3 bg-slate-900/85 backdrop-blur-md border border-slate-700/60 rounded-xl px-3 py-1.5 text-[11px] text-slate-300 pointer-events-none">
+    <span class="flex items-center gap-1.5">
+      <span class="inline-block w-2 h-2 rounded-full border border-slate-400/70"></span>
+      <span>Bubble area ∝ Valuation ($B)</span>
+    </span>
+    <span class="text-slate-600">|</span>
+    <span>Click any company for profile &amp; metrics</span>
+  </div>
+
+  <!-- Hover Tooltip -->
+  <div id="hover-tooltip" class="fixed z-40 hidden pointer-events-none bg-slate-900/95 backdrop-blur-md border border-slate-700/80 rounded-xl px-3 py-2 shadow-xl max-w-xs">
+    <div class="flex items-center justify-between gap-3">
+      <span id="tt-name" class="text-xs font-semibold text-slate-100"></span>
+      <span id="tt-ticker" class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-sky-300"></span>
+    </div>
+    <div id="tt-meta" class="text-[11px] text-slate-400 mt-0.5"></div>
+    <div id="tt-coords" class="text-[10px] font-mono text-slate-500 mt-1"></div>
+  </div>
+
+  <!-- Company Profile Drawer -->
+  <aside
+    id="profile-drawer"
+    class="fixed top-0 right-0 z-50 h-full w-full sm:w-[420px] bg-slate-900/95 backdrop-blur-xl border-l border-slate-700/70 shadow-2xl transform translate-x-full transition-transform duration-300 ease-out flex flex-col"
+    aria-hidden="true"
+  >
+    <div class="flex items-center justify-between px-5 py-4 border-b border-slate-800">
+      <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Company Profile</span>
+      <button id="close-drawer-btn" class="w-8 h-8 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 flex items-center justify-center transition" title="Close profile">✕</button>
+    </div>
+
+    <div id="drawer-content" class="flex-1 overflow-y-auto px-5 py-4 space-y-5">
+      <!-- Header with Logo Badge -->
+      <div class="flex items-start gap-3.5">
+        <div id="drawer-logo-wrap" class="w-14 h-14 rounded-full bg-white border border-slate-700/60 flex items-center justify-center overflow-hidden shrink-0 shadow-md">
+          <img id="drawer-logo" src="" alt="" class="w-10 h-10 object-contain hidden" />
+          <span id="drawer-initials" class="text-base font-bold text-slate-800"></span>
+        </div>
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center gap-2 flex-wrap">
+            <h2 id="drawer-name" class="text-lg font-bold text-slate-100 leading-snug"></h2>
+            <span id="drawer-ticker" class="text-xs font-mono px-2 py-0.5 rounded-md bg-slate-800 border border-slate-700 text-sky-300"></span>
+          </div>
+          <p id="drawer-native" class="text-xs text-slate-400 mt-0.5"></p>
+          <div class="flex items-center gap-2 mt-2 flex-wrap">
+            <span id="drawer-sector-badge" class="inline-flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-0.5 rounded-full border"></span>
+            <span id="drawer-country" class="text-xs text-slate-300 bg-slate-800/80 px-2 py-0.5 rounded-full border border-slate-700/60"></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Coordinates & Axis Logic -->
+      <div class="bg-slate-800/50 border border-slate-700/60 rounded-xl p-3.5 space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold text-slate-300">Strategic Positioning</span>
+          <span id="drawer-coords" class="text-xs font-mono font-semibold text-sky-300 bg-sky-500/10 border border-sky-400/30 px-2 py-0.5 rounded-md"></span>
+        </div>
+        <p id="drawer-axis-logic" class="text-xs text-slate-300 leading-relaxed"></p>
+      </div>
+
+      <!-- Investment & Long-Term Value Snapshot -->
+      <div class="bg-gradient-to-br from-slate-800/80 to-slate-900/90 border border-slate-700/70 rounded-xl p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 class="text-xs font-semibold uppercase tracking-wider text-sky-300">Investment &amp; Long-Term Value Snapshot</h3>
+          <span class="text-[10px] text-slate-400">Dec 2026</span>
+        </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <div class="bg-slate-900/70 rounded-lg p-2.5 border border-slate-800">
+            <div class="text-[10px] text-slate-400">Market Cap / Valuation</div>
+            <div id="snap-mcap" class="text-sm font-bold text-slate-100 mt-0.5"></div>
+          </div>
+          <div class="bg-slate-900/70 rounded-lg p-2.5 border border-slate-800">
+            <div class="text-[10px] text-slate-400">Share Price</div>
+            <div id="snap-price" class="text-sm font-bold text-slate-100 mt-0.5"></div>
+          </div>
+          <div class="bg-slate-900/70 rounded-lg p-2.5 border border-slate-800">
+            <div class="text-[10px] text-slate-400">P/E or Multiple</div>
+            <div id="snap-pe" class="text-sm font-semibold text-slate-200 mt-0.5"></div>
+          </div>
+          <div class="bg-slate-900/70 rounded-lg p-2.5 border border-slate-800">
+            <div class="text-[10px] text-slate-400">Dividend Yield</div>
+            <div id="snap-div" class="text-sm font-semibold text-emerald-300 mt-0.5"></div>
+          </div>
+          <div class="col-span-2 bg-slate-900/70 rounded-lg p-2.5 border border-slate-800 flex items-center justify-between">
+            <span class="text-[11px] text-slate-400">Profitability / Scale Metric</span>
+            <span id="snap-roe" class="text-xs font-semibold text-amber-300"></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Core Competitive Moat -->
+      <div class="space-y-1.5">
+        <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Core Competitive Moat</h3>
+        <p id="drawer-moat" class="text-sm text-slate-200 leading-relaxed"></p>
+      </div>
+
+      <!-- Official Links -->
+      <div class="space-y-2 pb-4">
+        <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Official &amp; Market Links</h3>
+        <div id="drawer-links" class="flex flex-wrap gap-2"></div>
+      </div>
+    </div>
+  </aside>
+
+  <script>
+    // =========================================================================
+    // CONFIGURATION: Google Sheet CSV Sync (Pre-configured + Published URL slot)
+    // =========================================================================
+    const SHEET_ID = '17EJ57GtKjenub7kNzroUxLx6MpziqfT-6vT5FujivGM';
+    const PUBLISHED_CSV_URL = ''; // Optional: paste "File -> Share -> Publish to web -> CSV" URL here
+    const CSV_ENDPOINTS = [
+      ...(PUBLISHED_CSV_URL ? [PUBLISHED_CSV_URL] : []),
+      `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&sheet=Companies`,
+      `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=csv&gid=0`
+    ];
+
+    const SECTOR_COLORS = {
+      'AI & Semiconductors': '#38bdf8',
+      'Mobility & Robotics': '#f97316',
+      'Energy & Industrials': '#10b981',
+      'Finance & Insurance': '#eab308',
+      'Consumer & Healthcare': '#ec4899',
+      'Telecom & Cloud': '#a855f7'
+    };
+
+    // =========================================================================
+    // BUILT-IN FALLBACK DATASET (December 2026 Verified Metrics - 37 Companies)
+    // =========================================================================
+    const FALLBACK_COMPANIES = [
+      { name:'Apple', nativeName:'Apple Inc.', ticker:'AAPL', country:'USA', sector:'AI & Semiconductors', x:4.0, y:2.0, marketCapUSD_B:5000.0, sharePrice:'$348.36', peRatio:'39.11', dividendYield:'0.30%', roeOrMargin:'31.0% Op. Margin', moatSummary:'Tightly integrated silicon-to-OS ecosystem, 2B+ active devices, and high-margin Services recurring revenue.', axisLogic:'X:+4.0 blends flagship hardware with high-margin software/services; Y:+2.0 balances mature cash return with Apple Intelligence R&D.', officialLinks:'Investor Relations|https://investor.apple.com/; Yahoo Finance|https://finance.yahoo.com/quote/AAPL; Official Site|https://www.apple.com/', prevCoords:'' },
+      { name:'Alphabet', nativeName:'Alphabet Inc.', ticker:'GOOGL', country:'USA', sector:'AI & Semiconductors', x:8.5, y:5.5, marketCapUSD_B:3500.0, sharePrice:'$284.58', peRatio:'15.66', dividendYield:'0.29%', roeOrMargin:'32.0% Op. Margin', moatSummary:'Search, YouTube, Android, and Gemini AI distribution reinforced by proprietary TPU infrastructure and Cloud scale.', axisLogic:'X:+8.5 is software, digital ads, and AI platforms; Y:+5.5 reflects massive AI/Waymo capex alongside strong cash generation.', officialLinks:'Investor Relations|https://abc.xyz/investor/; Yahoo Finance|https://finance.yahoo.com/quote/GOOGL; Official Site|https://abc.xyz/', prevCoords:'' },
+      { name:'NVIDIA', nativeName:'NVIDIA Corp.', ticker:'NVDA', country:'USA', sector:'AI & Semiconductors', x:2.5, y:8.0, marketCapUSD_B:3300.0, sharePrice:'$130.87', peRatio:'14.06', dividendYield:'0.34%', roeOrMargin:'55.0% Op. Margin', moatSummary:'Full-stack accelerated computing moat combining Blackwell/Rubin GPU architecture, NVLink, and CUDA software lock-in.', axisLogic:'X:+2.5 pairs fabless silicon IP with the CUDA software ecosystem; Y:+8.0 reflects rapid frontier AI architecture cadence.', officialLinks:'Investor Relations|https://investor.nvidia.com/; Yahoo Finance|https://finance.yahoo.com/quote/NVDA; Official Site|https://www.nvidia.com/', prevCoords:'' },
+      { name:'Microsoft', nativeName:'Microsoft Corp.', ticker:'MSFT', country:'USA', sector:'AI & Semiconductors', x:8.0, y:4.5, marketCapUSD_B:3300.0, sharePrice:'$457.54', peRatio:'24.82', dividendYield:'0.76%', roeOrMargin:'45.0% Op. Margin', moatSummary:'Enterprise OS, Office 365, Azure cloud, and Copilot AI deeply embedded across global corporate IT workflows.', axisLogic:'X:+8.0 is pure enterprise software and cloud platform; Y:+4.5 balances durable recurring cash flows with heavy AI capex.', officialLinks:'Investor Relations|https://www.microsoft.com/en-us/investor; Yahoo Finance|https://finance.yahoo.com/quote/MSFT; Official Site|https://www.microsoft.com/', prevCoords:'' },
+      { name:'Amazon', nativeName:'Amazon.com Inc.', ticker:'AMZN', country:'USA', sector:'Consumer & Healthcare', x:4.5, y:5.0, marketCapUSD_B:2800.0, sharePrice:'$254.86', peRatio:'21.22', dividendYield:'0.00%', roeOrMargin:'11.0% Op. Margin', moatSummary:'Dual flywheel of Prime e-commerce fulfillment logistics and AWS global cloud computing leadership.', axisLogic:'X:+4.5 bridges physical fulfillment/logistics with AWS digital cloud; Y:+5.0 reflects continuous reinvestment in AI, Kuiper, and robotics.', officialLinks:'Investor Relations|https://ir.aboutamazon.com/; Yahoo Finance|https://finance.yahoo.com/quote/AMZN; Official Site|https://www.amazon.com/', prevCoords:'' },
+      { name:'SpaceX', nativeName:'Space Exploration Technologies', ticker:'SPCX', country:'USA', sector:'Mobility & Robotics', x:-6.5, y:9.5, marketCapUSD_B:1800.0, sharePrice:'$128.86', peRatio:'N/A (High-Capex)', dividendYield:'0.00%', roeOrMargin:'Starlink Cash + R&D', moatSummary:'Reusable orbital launch monopoly (Falcon/Starship) funding global Starlink LEO satellite broadband constellation.', axisLogic:'X:-6.5 is heavy aerospace rockets and satellite hardware; Y:+9.5 represents peak frontier deep-tech disruption and Mars/orbital capex.', officialLinks:'Investor Relations|https://www.spacex.com/; Yahoo Finance|https://finance.yahoo.com/quote/SPCX; Official Site|https://www.spacex.com/', prevCoords:'' },
+      { name:'TSMC', nativeName:'台灣積體電路製造', ticker:'TSM', country:'Taiwan', sector:'AI & Semiconductors', x:-6.5, y:5.5, marketCapUSD_B:1767.0, sharePrice:'$340.35', peRatio:'26.00', dividendYield:'1.10%', roeOrMargin:'45.0% Op. Margin', moatSummary:'Indispensable leading-edge foundry monopoly (2nm/CoWoS) serving Apple, NVIDIA, AMD, and global AI chip designers.', axisLogic:'X:-6.5 is capital-intensive semiconductor fab manufacturing; Y:+5.5 reflects aggressive node R&D and global fab expansion.', officialLinks:'Investor Relations|https://investor.tsmc.com/; Yahoo Finance|https://finance.yahoo.com/quote/TSM; Official Site|https://www.tsmc.com/', prevCoords:'' },
+      { name:'Anthropic', nativeName:'Anthropic, PBC', ticker:'ANT', country:'USA', sector:'AI & Semiconductors', x:9.0, y:9.5, marketCapUSD_B:1700.0, sharePrice:'$116.04', peRatio:'N/A (36x Rev)', dividendYield:'0.00%', roeOrMargin:'High-R&D Reinvestment', moatSummary:'Frontier safety-aligned AI lab (Claude models) with massive enterprise API adoption and hyperscaler backing.', axisLogic:'X:+9.0 is pure foundation-model software and APIs; Y:+9.5 is maximum frontier AI R&D reinvestment post-record 2026 IPO.', officialLinks:'Investor Relations|https://www.anthropic.com/; Yahoo Finance|https://finance.yahoo.com/quote/ANT; Official Site|https://www.anthropic.com/', prevCoords:'' },
+      { name:'Tesla', nativeName:'Tesla, Inc.', ticker:'TSLA', country:'USA', sector:'Mobility & Robotics', x:-2.0, y:8.5, marketCapUSD_B:1620.0, sharePrice:'$369.07', peRatio:'466.44', dividendYield:'0.00%', roeOrMargin:'8.0% Op. Margin', moatSummary:'Vertically integrated EVs, Megapack grid storage, Supercharger network, FSD neural nets, and Optimus humanoid robotics.', axisLogic:'X:-2.0 blends gigafactory auto/energy hardware with autonomy software; Y:+8.5 prices in high-optionality AI/robotics disruption.', officialLinks:'Investor Relations|https://ir.tesla.com/; Yahoo Finance|https://finance.yahoo.com/quote/TSLA; Official Site|https://www.tesla.com/', prevCoords:'' },
+      { name:'Berkshire Hathaway', nativeName:'Berkshire Hathaway Inc.', ticker:'BRK.B', country:'USA', sector:'Finance & Insurance', x:-4.5, y:-7.0, marketCapUSD_B:1200.0, sharePrice:'$556.00', peRatio:'16.07', dividendYield:'0.00%', roeOrMargin:'15.0% ROE', moatSummary:'Fortress balance sheet combining P&C insurance float, BNSF rail, Berkshire Energy, and blue-chip equity holdings.', axisLogic:'X:-4.5 reflects physical rail/energy assets and balance-sheet underwriting; Y:-7.0 is classic compounding and capital preservation.', officialLinks:'Investor Relations|https://www.berkshirehathaway.com/; Yahoo Finance|https://finance.yahoo.com/quote/BRK-B; Official Site|https://www.berkshirehathaway.com/', prevCoords:'' },
+      { name:'Samsung Electronics', nativeName:'삼성전자', ticker:'005930.KS', country:'South Korea', sector:'AI & Semiconductors', x:-5.5, y:2.5, marketCapUSD_B:912.9, sharePrice:'$136.37 (OTC)', peRatio:'14.50', dividendYield:'1.80%', roeOrMargin:'14.0% Op. Margin', moatSummary:'Global scale in HBM/DRAM memory, foundry, displays, and Galaxy mobile/consumer hardware ecosystem.', axisLogic:'X:-5.5 is heavy semiconductor and electronics manufacturing; Y:+2.5 balances cyclical memory cash flows with AI HBM R&D.', officialLinks:'Investor Relations|https://www.samsung.com/global/ir/; Yahoo Finance|https://finance.yahoo.com/quote/005930.KS; Official Site|https://www.samsung.com/', prevCoords:'' },
+      { name:'JPMorgan Chase', nativeName:'JPMorgan Chase & Co.', ticker:'JPM', country:'USA', sector:'Finance & Insurance', x:-1.5, y:-5.0, marketCapUSD_B:835.2, sharePrice:'$314.52', peRatio:'13.21', dividendYield:'2.11%', roeOrMargin:'17.0% ROE', moatSummary:'Largest US money-center bank with unmatched deposit scale, investment banking franchise, and fortress credit reserves.', axisLogic:'X:-1.5 blends balance-sheet lending with digital payments/fintech; Y:-5.0 reflects mature, dividend-paying financial compounding.', officialLinks:'Investor Relations|https://www.jpmorganchase.com/ir; Yahoo Finance|https://finance.yahoo.com/quote/JPM; Official Site|https://www.jpmorganchase.com/', prevCoords:'' },
+      { name:'ASML', nativeName:'ASML Holding N.V.', ticker:'ASML', country:'Netherlands', sector:'AI & Semiconductors', x:-7.5, y:6.5, marketCapUSD_B:522.3, sharePrice:'$1,330.00', peRatio:'38.00', dividendYield:'0.60%', roeOrMargin:'32.0% Op. Margin', moatSummary:'100% global monopoly in EUV and High-NA EUV lithography systems essential for sub-3nm chip fabrication.', axisLogic:'X:-7.5 builds ultra-complex physical optical-mechatronic machines; Y:+6.5 reflects deep multi-decade physics R&D moats.', officialLinks:'Investor Relations|https://www.asml.com/en/investors; Yahoo Finance|https://finance.yahoo.com/quote/ASML; Official Site|https://www.asml.com/', prevCoords:'' },
+      { name:'Costco', nativeName:'Costco Wholesale Corp.', ticker:'COST', country:'USA', sector:'Consumer & Healthcare', x:-3.5, y:-4.5, marketCapUSD_B:486.0, sharePrice:'$1,096.73', peRatio:'52.83', dividendYield:'0.54%', roeOrMargin:'29.0% ROE', moatSummary:'Membership-fee warehouse club model driving extreme SKU velocity, supplier leverage, and 90%+ renewal rates.', axisLogic:'X:-3.5 is physical warehouse retail and supply chain; Y:-4.5 is steady, defensive cash-flow compounding and special dividends.', officialLinks:'Investor Relations|https://investor.costco.com/; Yahoo Finance|https://finance.yahoo.com/quote/COST; Official Site|https://www.costco.com/', prevCoords:'' },
+      { name:'Toyota', nativeName:'トヨタ自動車', ticker:'7203.T', country:'Japan', sector:'Mobility & Robotics', x:-7.5, y:-3.5, marketCapUSD_B:285.4, sharePrice:'¥3,474', peRatio:'11.06 (Fwd)', dividendYield:'3.01%', roeOrMargin:'11.0% Op. Margin', moatSummary:'Unrivaled TPS manufacturing efficiency, dominant hybrid vehicle lineup, and global dealer/supply-chain scale.', axisLogic:'X:-7.5 is global physical auto manufacturing; Y:-3.5 reflects disciplined capital return, 3% yield, and pragmatic multi-pathway pace.', officialLinks:'Investor Relations|https://global.toyota/en/ir/; Yahoo Finance|https://finance.yahoo.com/quote/7203.T; Official Site|https://global.toyota/', prevCoords:'' },
+      { name:'Nestlé', nativeName:'Nestlé S.A.', ticker:'NESN.SW', country:'Switzerland', sector:'Consumer & Healthcare', x:-5.0, y:-8.0, marketCapUSD_B:266.9, sharePrice:'CHF 71.50', peRatio:'26.18', dividendYield:'3.51%', roeOrMargin:'16.0% Op. Margin', moatSummary:'Portfolio of 2,000+ global food, coffee (Nespresso), and petcare brands with unmatched supermarket shelf power.', axisLogic:'X:-5.0 is physical CPG manufacturing and global distribution; Y:-8.0 is classic defensive staple compounding and 3.5% dividend yield.', officialLinks:'Investor Relations|https://www.nestle.com/investors; Yahoo Finance|https://finance.yahoo.com/quote/NESN.SW; Official Site|https://www.nestle.com/', prevCoords:'' },
+      { name:'LVMH', nativeName:'LVMH Moët Hennessy Louis Vuitton', ticker:'MC.PA', country:'France', sector:'Consumer & Healthcare', x:-2.5, y:-4.0, marketCapUSD_B:212.8, sharePrice:'$433.79', peRatio:'24.00', dividendYield:'2.10%', roeOrMargin:'24.0% Op. Margin', moatSummary:'Irreplaceable heritage luxury houses (Louis Vuitton, Dior, Tiffany) with centuries-old scarcity and pricing power.', axisLogic:'X:-2.5 pairs physical ateliers/retail with intangible brand equity; Y:-4.0 reflects mature high-margin cash compounding.', officialLinks:'Investor Relations|https://www.lvmh.com/investors/; Yahoo Finance|https://finance.yahoo.com/quote/MC.PA; Official Site|https://www.lvmh.com/', prevCoords:'' },
+      { name:'Allianz', nativeName:'Allianz SE', ticker:'ALV.DE', country:'Germany', sector:'Finance & Insurance', x:-2.0, y:-6.5, marketCapUSD_B:191.8, sharePrice:'$512.72', peRatio:'13.50', dividendYield:'4.20%', roeOrMargin:'16.0% ROE', moatSummary:'Europe\'s largest insurer and asset manager (PIMCO/AllianzGI) with deep actuarial data and capital-return discipline.', axisLogic:'X:-2.0 is balance-sheet insurance underwriting and asset management; Y:-6.5 is high-dividend (4.2%) defensive compounding.', officialLinks:'Investor Relations|https://www.allianz.com/en/investor_relations.html; Yahoo Finance|https://finance.yahoo.com/quote/ALV.DE; Official Site|https://www.allianz.com/', prevCoords:'' },
+      { name:'NextEra Energy', nativeName:'NextEra Energy, Inc.', ticker:'NEE', country:'USA', sector:'Energy & Industrials', x:-9.0, y:-4.0, marketCapUSD_B:183.4, sharePrice:'$90.50', peRatio:'24.00', dividendYield:'2.80%', roeOrMargin:'29.0% Op. Margin', moatSummary:'Dual engine of regulated Florida utility (FPL) and largest US wind/solar/storage developer powering AI data centers.', axisLogic:'X:-9.0 is heavy regulated grid and power generation infrastructure; Y:-4.0 is predictable regulated cash flow and dividend growth.', officialLinks:'Investor Relations|https://www.investor.nexteraenergy.com/; Yahoo Finance|https://finance.yahoo.com/quote/NEE; Official Site|https://www.nexteraenergy.com/', prevCoords:'' },
+      { name:'Novo Nordisk', nativeName:'Novo Nordisk A/S', ticker:'NVO', country:'Denmark', sector:'Consumer & Healthcare', x:-1.5, y:3.5, marketCapUSD_B:183.2, sharePrice:'$40.91', peRatio:'10.98', dividendYield:'2.40%', roeOrMargin:'44.0% Op. Margin', moatSummary:'Global GLP-1 metabolic/obesity franchise (Wegovy, Ozempic) backed by massive biologics manufacturing scale and R&D.', axisLogic:'X:-1.5 combines IP/patents with sterile biologics manufacturing; Y:+3.5 reflects high-margin pharma pipeline reinvestment.', officialLinks:'Investor Relations|https://www.novonordisk.com/investors.html; Yahoo Finance|https://finance.yahoo.com/quote/NVO; Official Site|https://www.novonordisk.com/', prevCoords:'' },
+      { name:'Airbus', nativeName:'Airbus SE', ticker:'AIR.PA', country:'France', sector:'Mobility & Robotics', x:-8.5, y:-1.5, marketCapUSD_B:173.3, sharePrice:'€201.85', peRatio:'25.10', dividendYield:'1.63%', roeOrMargin:'23.0% ROE', moatSummary:'Global commercial aviation duopoly (A320neo/A350) with a multi-year backlog and defense/space systems.', axisLogic:'X:-8.5 is heavy aerospace assembly and global supply-chain integration; Y:-1.5 balances backlog cash generation with next-gen R&D.', officialLinks:'Investor Relations|https://www.airbus.com/en/investors; Yahoo Finance|https://finance.yahoo.com/quote/AIR.PA; Official Site|https://www.airbus.com/', prevCoords:'' },
+      { name:'Fast Retailing', nativeName:'ファーストリテイリング', ticker:'9983.T', country:'Japan', sector:'Consumer & Healthcare', x:-3.5, y:-1.5, marketCapUSD_B:158.5, sharePrice:'¥79,500', peRatio:'45.02', dividendYield:'1.07%', roeOrMargin:'16.0% Op. Margin', moatSummary:'UNIQLO LifeWear SPA model integrating proprietary textile R&D (HeatTech/AIRism) with global store/digital execution.', axisLogic:'X:-3.5 is physical apparel retail and supply chain; Y:-1.5 reflects steady global expansion in Europe/North America alongside cash return.', officialLinks:'Investor Relations|https://www.fastretailing.com/eng/ir/; Yahoo Finance|https://finance.yahoo.com/quote/9983.T; Official Site|https://www.fastretailing.com/', prevCoords:'' },
+      { name:'Sony', nativeName:'ソニーグループ', ticker:'6758.T', country:'Japan', sector:'Consumer & Healthcare', x:2.0, y:1.5, marketCapUSD_B:157.2, sharePrice:'¥4,237', peRatio:'17.51 (Fwd)', dividendYield:'0.71%', roeOrMargin:'10.0% Op. Margin', moatSummary:'Dominant PlayStation gaming ecosystem, Music/Pictures IP, and #1 global CMOS image sensor technology.', axisLogic:'X:+2.0 bridges CMOS sensor hardware with gaming/music/anime IP platforms; Y:+1.5 balances steady IP cash flow with entertainment growth.', officialLinks:'Investor Relations|https://www.sony.com/en/SonyInfo/IR/; Yahoo Finance|https://finance.yahoo.com/quote/6758.T; Official Site|https://www.sony.com/', prevCoords:'' },
+      { name:'Schneider Electric', nativeName:'Schneider Electric S.E.', ticker:'SU.PA', country:'France', sector:'Energy & Industrials', x:-5.5, y:1.5, marketCapUSD_B:148.5, sharePrice:'€248.00', peRatio:'28.00', dividendYield:'1.50%', roeOrMargin:'18.0% Op. Margin', moatSummary:'Essential electrification, switchgear, and data-center cooling/power management hardware paired with EcoStruxure software.', axisLogic:'X:-5.5 is industrial electrical equipment with growing digital twin software; Y:+1.5 captures secular AI grid/data-center capex.', officialLinks:'Investor Relations|https://www.se.com/ww/en/about-us/investor-relations/; Yahoo Finance|https://finance.yahoo.com/quote/SU.PA; Official Site|https://www.se.com/', prevCoords:'' },
+      { name:'CATL', nativeName:'宁德时代', ticker:'300750.SZ', country:'China', sector:'Energy & Industrials', x:-8.5, y:4.0, marketCapUSD_B:142.8, sharePrice:'¥252.00 CNY', peRatio:'21.00', dividendYield:'1.80%', roeOrMargin:'15.0% Op. Margin', moatSummary:'World\'s #1 EV and grid battery manufacturer (~37% global share) with leading LFP, Shenxing, and sodium-ion chemistries.', axisLogic:'X:-8.5 is massive chemical/cell gigafactory manufacturing; Y:+4.0 reflects heavy R&D in solid-state and fast-charge chemistries.', officialLinks:'Investor Relations|https://www.catl.com/en/investor/; Yahoo Finance|https://finance.yahoo.com/quote/300750.SZ; Official Site|https://www.catl.com/', prevCoords:'' },
+      { name:'Cloudflare', nativeName:'Cloudflare, Inc.', ticker:'NET', country:'USA', sector:'Telecom & Cloud', x:8.5, y:7.5, marketCapUSD_B:137.6, sharePrice:'$384.01', peRatio:'218.98 (Fwd)', dividendYield:'0.00%', roeOrMargin:'35.7% Rev Growth', moatSummary:'Global programmable edge network, Zero Trust security, and Workers AI inference platform spanning 300+ cities.', axisLogic:'X:+8.5 is pure cloud/edge security software and developer platform; Y:+7.5 reflects aggressive high-growth reinvestment.', officialLinks:'Investor Relations|https://cloudflare.net/; Yahoo Finance|https://finance.yahoo.com/quote/NET; Official Site|https://www.cloudflare.com/', prevCoords:'' },
+      { name:'Keyence', nativeName:'キーエンス', ticker:'6861.T', country:'Japan', sector:'Mobility & Robotics', x:-3.0, y:2.0, marketCapUSD_B:117.3, sharePrice:'¥14,955', peRatio:'33.34', dividendYield:'0.78%', roeOrMargin:'50.0% Op. Margin', moatSummary:'Fabless industrial automation sensors, machine vision, and direct-sales engineering consulting achieving ~50% operating margins.', axisLogic:'X:-3.0 sells physical factory sensors via a fabless, software-rich model; Y:+2.0 compounds high margins into global automation growth.', officialLinks:'Investor Relations|https://www.keyence.com/about-us/investor-relations/; Yahoo Finance|https://finance.yahoo.com/quote/6861.T; Official Site|https://www.keyence.com/', prevCoords:'' },
+      { name:'Tokio Marine', nativeName:'東京海上ホールディングス', ticker:'8766.T', country:'Japan', sector:'Finance & Insurance', x:-2.5, y:-5.5, marketCapUSD_B:108.9, sharePrice:'¥599', peRatio:'14.18 (Fwd)', dividendYield:'2.62%', roeOrMargin:'13.0% Adj. ROE', moatSummary:'Japan\'s premier global P&C insurer with diversified specialty underwriting across North America (Philadelphia/TMHCC) and Asia.', axisLogic:'X:-2.5 is balance-sheet risk underwriting; Y:-5.5 reflects steady 13% ROE, cross-shareholding unwind, and rising shareholder returns.', officialLinks:'Investor Relations|https://www.tokiomarinehd.com/en/ir/; Yahoo Finance|https://finance.yahoo.com/quote/8766.T; Official Site|https://www.tokiomarinehd.com/', prevCoords:'' },
+      { name:'Equinix', nativeName:'Equinix, Inc.', ticker:'EQIX', country:'USA', sector:'Telecom & Cloud', x:-7.5, y:-1.0, marketCapUSD_B:99.7, sharePrice:'$1,008.28', peRatio:'60.54', dividendYield:'2.05%', roeOrMargin:'20.0% Op. Margin', moatSummary:'World\'s largest carrier-neutral colocation REIT (~260+ IBX data centers) with dense cloud/network interconnection moats.', axisLogic:'X:-7.5 is physical real-estate, power, and cooling data-center infrastructure; Y:-1.0 pairs REIT dividend yield with AI colocation capex.', officialLinks:'Investor Relations|https://investor.equinix.com/; Yahoo Finance|https://finance.yahoo.com/quote/EQIX; Official Site|https://www.equinix.com/', prevCoords:'' },
+      { name:'NTT', nativeName:'日本電信電話', ticker:'9432.T', country:'Japan', sector:'Telecom & Cloud', x:-6.0, y:-6.5, marketCapUSD_B:88.4, sharePrice:'¥173.50', peRatio:'16.92', dividendYield:'3.12%', roeOrMargin:'11.7% ROE', moatSummary:'Japan\'s incumbent fiber/mobile backbone (Docomo) plus global data centers and next-gen IOWN photonic network R&D.', axisLogic:'X:-6.0 is physical fiber/telecom network infrastructure; Y:-6.5 is defensive, 3.1% dividend-yielding utility cash flow.', officialLinks:'Investor Relations|https://group.ntt/en/ir/; Yahoo Finance|https://finance.yahoo.com/quote/9432.T; Official Site|https://group.ntt/en/', prevCoords:'' },
+      { name:'Shin-Etsu Chemical', nativeName:'信越化学工業', ticker:'4063.T', country:'Japan', sector:'Energy & Industrials', x:-8.5, y:-1.0, marketCapUSD_B:73.9, sharePrice:'¥5,707', peRatio:'21.03', dividendYield:'2.19%', roeOrMargin:'28.0% Op. Margin', moatSummary:'Global #1 in 300mm semiconductor silicon wafers, photoresists, and PVC resin with fortress net-cash balance sheet.', axisLogic:'X:-8.5 is heavy chemical and ultra-pure wafer manufacturing; Y:-1.0 pairs cyclical cash discipline with leading-edge materials R&D.', officialLinks:'Investor Relations|https://www.shinetsu.co.jp/en/ir/; Yahoo Finance|https://finance.yahoo.com/quote/4063.T; Official Site|https://www.shinetsu.co.jp/en/', prevCoords:'' },
+      { name:'BYD', nativeName:'比亚迪', ticker:'1211.HK', country:'China', sector:'Mobility & Robotics', x:-7.0, y:4.5, marketCapUSD_B:65.2, sharePrice:'HK$56.45', peRatio:'15.00', dividendYield:'0.69%', roeOrMargin:'7.0% Op. Margin', moatSummary:'Extreme vertical integration from Blade Batteries and IGBTs to global EV/PHEV volume leadership and overseas plants.', axisLogic:'X:-7.0 is vertically integrated auto and battery manufacturing; Y:+4.5 reflects aggressive global plant expansion and EV tech R&D.', officialLinks:'Investor Relations|https://www.bydglobal.com/en/InvestorRelations.html; Yahoo Finance|https://finance.yahoo.com/quote/1211.HK; Official Site|https://www.byd.com/', prevCoords:'' },
+      { name:'Nu Holdings (Nubank)', nativeName:'Nu Holdings Ltd.', ticker:'NU', country:'Brazil', sector:'Finance & Insurance', x:6.5, y:6.5, marketCapUSD_B:58.5, sharePrice:'$12.08', peRatio:'15.10', dividendYield:'0.00%', roeOrMargin:'28.0% ROE', moatSummary:'Pure-digital Latin American neobank serving 143M+ customers with ~83.6% activity rate and industry-low cost-to-serve.', axisLogic:'X:+6.5 is branchless software-first digital banking platform; Y:+6.5 reflects rapid multi-country LatAm expansion and high ROE growth.', officialLinks:'Investor Relations|https://investors.nu/; Yahoo Finance|https://finance.yahoo.com/quote/NU; Official Site|https://nubank.com.br/', prevCoords:'' },
+      { name:'Hyundai Motor', nativeName:'현대자동차', ticker:'005380.KS', country:'South Korea', sector:'Mobility & Robotics', x:-7.0, y:1.0, marketCapUSD_B:49.5, sharePrice:'₩269,500', peRatio:'9.70', dividendYield:'3.71%', roeOrMargin:'7.5% ROE', moatSummary:'Global top-3 automaker combining E-GMP EVs, hybrids, hydrogen, and majority ownership of robotics pioneer Boston Dynamics.', axisLogic:'X:-7.0 is global automotive manufacturing; Y:+1.0 blends 3.7% dividend value with Boston Dynamics / physical AI robotics upside.', officialLinks:'Investor Relations|https://www.hyundai.com/worldwide/en/company/ir; Yahoo Finance|https://finance.yahoo.com/quote/005380.KS; Official Site|https://www.hyundai.com/', prevCoords:'' },
+      { name:'Fanuc', nativeName:'ファナック', ticker:'6954.T', country:'Japan', sector:'Mobility & Robotics', x:-7.5, y:0.5, marketCapUSD_B:33.9, sharePrice:'¥5,510', peRatio:'25.76', dividendYield:'2.33%', roeOrMargin:'18.0% Op. Margin', moatSummary:'Global #1 in factory CNC controllers and yellow industrial robots with unmatched reliability and high-margin service base.', axisLogic:'X:-7.5 is physical industrial robotics and CNC hardware; Y:+0.5 balances steady factory-automation cash flows with AI-robotics R&D.', officialLinks:'Investor Relations|https://www.fanuc.co.jp/en/ir/; Yahoo Finance|https://finance.yahoo.com/quote/6954.T; Official Site|https://www.fanuc.co.jp/en/', prevCoords:'' },
+      { name:'DJI', nativeName:'大疆创新', ticker:'Private', country:'China', sector:'Mobility & Robotics', x:-5.5, y:5.5, marketCapUSD_B:15.0, sharePrice:'Private', peRatio:'~1.3x Rev (Est.)', dividendYield:'Private', roeOrMargin:'~15-20% Est. Margin', moatSummary:'~70%+ global consumer/enterprise drone market share, gimbal stabilization, and autonomous flight-control leadership.', axisLogic:'X:-5.5 pairs precision drone/camera hardware with flight-control software; Y:+5.5 reflects ongoing R&D in agricultural/delivery drones and LiDAR.', officialLinks:'Official Site|https://www.dji.com/; Newsroom|https://www.dji.com/newsroom; LinkedIn|https://www.linkedin.com/company/dji/', prevCoords:'' },
+      { name:'Bambu Lab', nativeName:'拓竹科技', ticker:'Private', country:'China', sector:'Mobility & Robotics', x:-4.5, y:7.0, marketCapUSD_B:10.0, sharePrice:'Private', peRatio:'~6.7x Rev ($1.5B)', dividendYield:'Private', roeOrMargin:'42.7% Consumer 3D Share', moatSummary:'Founded by DJI alumni; commands 42.7% global consumer 3D printer GMV share via high-speed CoreXY hardware and MakerWorld ecosystem.', axisLogic:'X:-4.5 combines precision 3D printer hardware with MakerWorld digital ecosystem; Y:+7.0 reflects rapid 2026 category expansion (scanners/lasers).', officialLinks:'Official Site|https://bambulab.com/; MakerWorld|https://makerworld.com/; Blog|https://blog.bambulab.com/', prevCoords:'' }
+    ];
+
+    // =========================================================================
+    // APPLICATION STATE
+    // =========================================================================
+    const state = {
+      companies: [...FALLBACK_COMPANIES],
+      activeSector: 'All',
+      searchQuery: '',
+      sizeMode: 'proportional',
+      selectedCompany: null,
+      transform: { x: 0, y: 0, scale: 1 },
+      isDragging: false,
+      dragStart: { x: 0, y: 0 },
+      dragMoved: false
+    };
+
+    const WORLD_SPAN = 1000;
+    const UNIT_PX = 42;
+
+    function toWorldX(x) { return x * UNIT_PX; }
+    function toWorldY(y) { return -y * UNIT_PX; }
+
+    function getBubbleRadius(company) {
+      if (state.sizeMode === 'uniform') return 9.5;
+      const cap = Math.max(1, Number(company.marketCapUSD_B) || 10);
+      return 5.5 + Math.pow(cap, 0.42) * 1.12;
+    }
+
+    function formatMarketCap(capB) {
+      const n = Number(capB);
+      if (!Number.isFinite(n) || n <= 0) return 'N/A';
+      if (n >= 1000) return `$${(n / 1000).toFixed(2)}T`;
+      return `$${n.toFixed(1)}B`;
+    }
+
+    // =========================================================================
+    // CSV PARSING & MULTI-ENDPOINT GOOGLE SHEET SYNC
+    // =========================================================================
+    function parseCSV(text) {
+      const rows = [];
+      let row = [];
+      let cell = '';
+      let inQuotes = false;
+      for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        const next = text[i + 1];
+        if (inQuotes) {
+          if (ch === '"' && next === '"') { cell += '"'; i++; }
+          else if (ch === '"') { inQuotes = false; }
+          else { cell += ch; }
+        } else {
+          if (ch === '"') { inQuotes = true; }
+          else if (ch === ',') { row.push(cell); cell = ''; }
+          else if (ch === '\r' && next === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; i++; }
+          else if (ch === '\n' || ch === '\r') { row.push(cell); rows.push(row); row = []; cell = ''; }
+          else { cell += ch; }
+        }
+      }
+      if (cell.length > 0 || row.length > 0) {
+        row.push(cell);
+        rows.push(row);
+      }
+      return rows;
+    }
+
+    function normalizeRows(rows) {
+      if (!rows || rows.length < 2) return null;
+      const headers = rows[0].map(h => h.trim());
+      const idx = (name) => headers.indexOf(name);
+      if (idx('name') === -1 || idx('x') === -1 || idx('y') === -1) return null;
+      const list = [];
+      for (let r = 1; r < rows.length; r++) {
+        const cols = rows[r];
+        if (!cols || cols.length < 5) continue;
+        const name = (cols[idx('name')] || '').trim();
+        const x = parseFloat(cols[idx('x')]);
+        const y = parseFloat(cols[idx('y')]);
+        if (!name || Number.isNaN(x) || Number.isNaN(y)) continue;
+        list.push({
+          name,
+          nativeName: (cols[idx('nativeName')] || name).trim(),
+          ticker: (cols[idx('ticker')] || 'Private').trim(),
+          country: (cols[idx('country')] || '').trim(),
+          sector: (cols[idx('sector')] || 'AI & Semiconductors').trim(),
+          x,
+          y,
+          marketCapUSD_B: parseFloat(cols[idx('marketCapUSD_B')]) || 25,
+          sharePrice: (cols[idx('sharePrice')] || 'N/A').trim(),
+          peRatio: (cols[idx('peRatio')] || 'N/A').trim(),
+          dividendYield: (cols[idx('dividendYield')] || '0.00%').trim(),
+          roeOrMargin: (cols[idx('roeOrMargin')] || 'N/A').trim(),
+          moatSummary: (cols[idx('moatSummary')] || '').trim(),
+          axisLogic: (cols[idx('axisLogic')] || '').trim(),
+          officialLinks: (cols[idx('officialLinks')] || '').trim(),
+          prevCoords: idx('prevCoords') !== -1 ? (cols[idx('prevCoords')] || '').trim() : ''
+        });
+      }
+      return list.length > 0 ? list : null;
+    }
+
+    function setStatus(ok, message) {
+      const dot = document.getElementById('status-dot');
+      const text = document.getElementById('status-text');
+      dot.className = `inline-block w-1.5 h-1.5 rounded-full ${ok ? 'bg-emerald-400' : 'bg-amber-400'}`;
+      text.textContent = message;
+    }
+
+    async function syncGoogleSheet() {
+      const icon = document.getElementById('refresh-icon');
+      icon.classList.add('animate-spin');
+      setStatus(true, 'Syncing Google Sheet…');
+
+      for (const url of CSV_ENDPOINTS) {
+        try {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 5000);
+          const res = await fetch(url, { signal: controller.signal });
+          clearTimeout(timer);
+          if (!res.ok) continue;
+          const text = await res.text();
+          if (text.trim().startsWith('<!DOCTYPE') || text.trim().startsWith('<html')) continue;
+          const parsed = normalizeRows(parseCSV(text));
+          if (parsed && parsed.length > 0) {
+            state.companies = parsed;
+            icon.classList.remove('animate-spin');
+            setStatus(true, `Live Google Sheet (${parsed.length})`);
+            renderSectorPills();
+            renderMap();
+            return;
+          }
+        } catch (err) {
+          // Try next endpoint
+        }
+      }
+
+      state.companies = [...FALLBACK_COMPANIES];
+      icon.classList.remove('animate-spin');
+      setStatus(false, `Built-in Snapshot (${state.companies.length})`);
+      renderSectorPills();
+      renderMap();
+    }
+
+    // =========================================================================
+    // FILTERING & RENDERING
+    // =========================================================================
+    function getFilteredCompanies() {
+      const q = state.searchQuery.trim().toLowerCase();
+      return state.companies.filter(c => {
+        if (state.activeSector !== 'All' && c.sector !== state.activeSector) return false;
+        if (!q) return true;
+        return (
+          c.name.toLowerCase().includes(q) ||
+          c.nativeName.toLowerCase().includes(q) ||
+          c.ticker.toLowerCase().includes(q) ||
+          c.country.toLowerCase().includes(q) ||
+          c.sector.toLowerCase().includes(q)
+        );
+      });
+    }
+
+    function renderSectorPills() {
+      const container = document.getElementById('sector-pills');
+      const sectors = ['All', ...Object.keys(SECTOR_COLORS)];
+      container.innerHTML = '';
+      sectors.forEach(sec => {
+        const active = state.activeSector === sec;
+        const color = SECTOR_COLORS[sec];
+        const btn = document.createElement('button');
+        btn.className = `shrink-0 flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border transition ${
+          active
+            ? 'bg-slate-100 text-slate-900 border-slate-100 shadow-sm'
+            : 'bg-slate-900/80 text-slate-300 border-slate-700/70 hover:bg-slate-800'
+        }`;
+        if (color) {
+          const dot = document.createElement('span');
+          dot.className = 'w-2 h-2 rounded-full';
+          dot.style.backgroundColor = color;
+          btn.appendChild(dot);
+        }
+        const label = document.createElement('span');
+        label.textContent = sec;
+        btn.appendChild(label);
+        btn.addEventListener('click', () => {
+          state.activeSector = sec;
+          renderSectorPills();
+          renderMap();
+        });
+        container.appendChild(btn);
+      });
+    }
+
+    function renderStaticGridAndAxes() {
+      const s = state.transform.scale;
+      const inv = 1 / s;
+
+      const gridLayer = document.getElementById('grid-layer');
+      const quadLayer = document.getElementById('quadrant-layer');
+      const axisLayer = document.getElementById('axis-layer');
+
+      let gridHTML = '';
+      for (let v = -10; v <= 10; v += 2) {
+        if (v === 0) continue;
+        const pos = v * UNIT_PX;
+        gridHTML += `<line x1="${pos}" y1="${-10 * UNIT_PX}" x2="${pos}" y2="${10 * UNIT_PX}" stroke="rgba(148,163,184,0.08)" stroke-width="${1 * inv}" />`;
+        gridHTML += `<line x1="${-10 * UNIT_PX}" y1="${pos}" x2="${10 * UNIT_PX}" y2="${pos}" stroke="rgba(148,163,184,0.08)" stroke-width="${1 * inv}" />`;
+      }
+      gridHTML += `<rect x="${-10 * UNIT_PX}" y="${-10 * UNIT_PX}" width="${20 * UNIT_PX}" height="${20 * UNIT_PX}" fill="none" stroke="rgba(148,163,184,0.16)" stroke-width="${1 * inv}" rx="${8 * inv}" />`;
+      gridLayer.innerHTML = gridHTML;
+
+      const qFont = 11.5 * inv;
+      const quads = [
+        { x: -5.2 * UNIT_PX, y: -8.6 * UNIT_PX, text: 'DEEP-TECH & FRONTIER HARDWARE', color: 'rgba(249,115,22,0.55)' },
+        { x: 5.2 * UNIT_PX,  y: -8.6 * UNIT_PX, text: 'HYPER-SCALE AI & DIGITAL PLATFORMS', color: 'rgba(56,189,248,0.55)' },
+        { x: -5.2 * UNIT_PX, y: 8.8 * UNIT_PX,  text: 'CASH-COW INDUSTRIAL & UTILITIES', color: 'rgba(16,185,129,0.55)' },
+        { x: 5.2 * UNIT_PX,  y: 8.8 * UNIT_PX,  text: 'MATURE ASSET-LIGHT COMPOUNDERS', color: 'rgba(168,85,247,0.55)' }
+      ];
+      quadLayer.innerHTML = quads.map(q =>
+        `<text x="${q.x}" y="${q.y}" text-anchor="middle" fill="${q.color}" font-size="${qFont}" font-weight="700" letter-spacing="${0.8 * inv}" class="company-label">${q.text}</text>`
+      ).join('');
+
+      const axFont = 11 * inv;
+      const tickFont = 9.5 * inv;
+      let axHTML = `
+        <line x1="${-10 * UNIT_PX}" y1="0" x2="${10 * UNIT_PX}" y2="0" stroke="rgba(148,163,184,0.35)" stroke-width="${1.4 * inv}" />
+        <line x1="0" y1="${-10 * UNIT_PX}" x2="0" y2="${10 * UNIT_PX}" stroke="rgba(148,163,184,0.35)" stroke-width="${1.4 * inv}" />
+        <text x="${-10 * UNIT_PX}" y="${-10 * inv}" text-anchor="start" fill="#94a3b8" font-size="${axFont}" font-weight="600" class="company-label">← Physical Infrastructure &amp; Heavy Assets (-10)</text>
+        <text x="${10 * UNIT_PX}" y="${-10 * inv}" text-anchor="end" fill="#94a3b8" font-size="${axFont}" font-weight="600" class="company-label">Software, Platforms &amp; Network Effects (+10) →</text>
+        <text x="0" y="${-10 * UNIT_PX - 12 * inv}" text-anchor="middle" fill="#cbd5e1" font-size="${axFont}" font-weight="600" class="company-label">↑ Frontier R&amp;D &amp; High-Reinvestment Growth (+10)</text>
+        <text x="0" y="${10 * UNIT_PX + 20 * inv}" text-anchor="middle" fill="#cbd5e1" font-size="${axFont}" font-weight="600" class="company-label">↓ Mature Cash-Cow &amp; Dividend Stability (-10)</text>
+      `;
+      [-8, -4, 4, 8].forEach(v => {
+        axHTML += `<text x="${v * UNIT_PX}" y="${13 * inv}" text-anchor="middle" fill="rgba(148,163,184,0.5)" font-size="${tickFont}" class="company-label">${v > 0 ? '+' + v : v}</text>`;
+        axHTML += `<text x="${-8 * inv}" y="${-v * UNIT_PX + 3 * inv}" text-anchor="end" fill="rgba(148,163,184,0.5)" font-size="${tickFont}" class="company-label">${v > 0 ? '+' + v : v}</text>`;
+      });
+      axisLayer.innerHTML = axHTML;
+    }
+
+    function renderMap() {
+      const world = document.getElementById('map-world');
+      const { x: tx, y: ty, scale } = state.transform;
+      world.setAttribute('transform', `translate(${tx}, ${ty}) scale(${scale})`);
+
+      renderStaticGridAndAxes();
+
+      const filtered = getFilteredCompanies();
+      document.getElementById('visible-count').textContent = `${filtered.length} of ${state.companies.length} companies`;
+
+      const bubbleLayer = document.getElementById('bubble-layer');
+      const trajLayer = document.getElementById('trajectory-layer');
+      const labelLayer = document.getElementById('label-layer');
+
+      bubbleLayer.innerHTML = '';
+      trajLayer.innerHTML = '';
+      labelLayer.innerHTML = '';
+
+      const inv = 1 / scale;
+
+      const bySizeDesc = [...filtered].sort((a, b) => (b.marketCapUSD_B || 0) - (a.marketCapUSD_B || 0));
+      const renderOrder = [...bySizeDesc].reverse();
+
+      renderOrder.forEach(c => {
+        const cx = toWorldX(c.x);
+        const cy = toWorldY(c.y);
+        const rWorld = getBubbleRadius(c);
+        const color = SECTOR_COLORS[c.sector] || '#38bdf8';
+        const isSelected = state.selectedCompany && state.selectedCompany.name === c.name;
+
+        if (c.prevCoords && c.prevCoords.includes(',')) {
+          const [px, py] = c.prevCoords.split(',').map(v => parseFloat(v.trim()));
+          if (!Number.isNaN(px) && !Number.isNaN(py) && (px !== c.x || py !== c.y)) {
+            const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+            line.setAttribute('x1', toWorldX(px));
+            line.setAttribute('y1', toWorldY(py));
+            line.setAttribute('x2', cx);
+            line.setAttribute('y2', cy);
+            line.setAttribute('stroke', 'rgba(248, 250, 252, 0.45)');
+            line.setAttribute('stroke-width', 1.4 * inv);
+            line.setAttribute('stroke-dasharray', `${3 * inv} ${2.5 * inv}`);
+            line.setAttribute('marker-end', 'url(#traj-arrow)');
+            trajLayer.appendChild(line);
+          }
+        }
+
+        const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+
+        const r = state.sizeMode === 'uniform' ? 9.5 * inv : rWorld * Math.pow(inv, 0.35);
+        const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        circle.setAttribute('cx', cx);
+        circle.setAttribute('cy', cy);
+        circle.setAttribute('r', r);
+        circle.setAttribute('fill', color);
+        circle.setAttribute('fill-opacity', isSelected ? '0.45' : '0.24');
+        circle.setAttribute('stroke', isSelected ? '#ffffff' : color);
+        circle.setAttribute('stroke-width', (isSelected ? 2.2 : 1.2) * inv);
+        circle.setAttribute('class', 'company-bubble');
+
+        const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        dot.setAttribute('cx', cx);
+        dot.setAttribute('cy', cy);
+        dot.setAttribute('r', 2.8 * inv);
+        dot.setAttribute('fill', color);
+        dot.setAttribute('stroke', '#0b101b');
+        dot.setAttribute('stroke-width', 0.8 * inv);
+        dot.style.pointerEvents = 'none';
+
+        g.appendChild(circle);
+        g.appendChild(dot);
+
+        circle.addEventListener('mouseenter', (e) => showTooltip(e, c));
+        circle.addEventListener('mousemove', (e) => moveTooltip(e));
+        circle.addEventListener('mouseleave', hideTooltip);
+        circle.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (!state.dragMoved) openDrawer(c);
+        });
+
+        bubbleLayer.appendChild(g);
+      });
+
+      // Dynamic Semantic Zoom + Collision Culling for Labels
+      const placedBoxes = [];
+      const showFullName = scale >= 1.22;
+      const fontSizeWorld = (showFullName ? 11.5 : 10.5) * inv;
+      const charWidthPx = showFullName ? 6.6 : 6.2;
+
+      const labelOrder = [...bySizeDesc].sort((a, b) => {
+        if (state.selectedCompany?.name === a.name) return -1;
+        if (state.selectedCompany?.name === b.name) return 1;
+        return 0;
+      });
+
+      labelOrder.forEach(c => {
+        const cx = toWorldX(c.x);
+        const cy = toWorldY(c.y);
+        const r = state.sizeMode === 'uniform' ? 9.5 * inv : getBubbleRadius(c) * Math.pow(inv, 0.35);
+
+        const labelText = showFullName
+          ? c.name
+          : (c.ticker === 'Private' ? c.name : c.ticker.replace(/\.(T|KS|HK|PA|DE|SW|SZ)$/, ''));
+
+        const sx = cx * scale + tx;
+        const sy = (cy - r - 5 * inv) * scale + ty;
+        const boxW = labelText.length * charWidthPx + 8;
+        const boxH = 14;
+        const box = {
+          left: sx - boxW / 2,
+          right: sx + boxW / 2,
+          top: sy - boxH,
+          bottom: sy + 2
+        };
+
+        const collides = placedBoxes.some(b =>
+          !(box.right < b.left || box.left > b.right || box.bottom < b.top || box.top > b.bottom)
+        );
+
+        const isSelected = state.selectedCompany && state.selectedCompany.name === c.name;
+        if (collides && !isSelected) return;
+
+        placedBoxes.push(box);
+
+        const txt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        txt.setAttribute('x', cx);
+        txt.setAttribute('y', cy - r - 5 * inv);
+        txt.setAttribute('text-anchor', 'middle');
+        txt.setAttribute('font-size', fontSizeWorld);
+        txt.setAttribute('font-weight', isSelected ? '700' : '600');
+        txt.setAttribute('fill', isSelected ? '#ffffff' : '#e2e8f0');
+        txt.setAttribute('stroke', '#0b101b');
+        txt.setAttribute('stroke-width', 3 * inv);
+        txt.setAttribute('paint-order', 'stroke');
+        txt.setAttribute('class', 'company-label');
+        txt.textContent = labelText;
+        labelLayer.appendChild(txt);
+      });
+    }
+
+    // =========================================================================
+    // TOOLTIP
+    // =========================================================================
+    function showTooltip(e, c) {
+      const tt = document.getElementById('hover-tooltip');
+      document.getElementById('tt-name').textContent = c.name;
+      document.getElementById('tt-ticker').textContent = c.ticker;
+      document.getElementById('tt-meta').textContent = `${c.sector} • ${c.country} • ${formatMarketCap(c.marketCapUSD_B)}`;
+      document.getElementById('tt-coords').textContent = `X: ${c.x > 0 ? '+' : ''}${c.x.toFixed(1)}  |  Y: ${c.y > 0 ? '+' : ''}${c.y.toFixed(1)}`;
+      tt.classList.remove('hidden');
+      moveTooltip(e);
+    }
+
+    function moveTooltip(e) {
+      const tt = document.getElementById('hover-tooltip');
+      const pad = 14;
+      const left = Math.min(window.innerWidth - 260, e.clientX + pad);
+      const top = Math.min(window.innerHeight - 90, e.clientY + pad);
+      tt.style.left = `${left}px`;
+      tt.style.top = `${top}px`;
+    }
+
+    function hideTooltip() {
+      document.getElementById('hover-tooltip').classList.add('hidden');
+    }
+
+    // =========================================================================
+    // COMPANY PROFILE DRAWER & DYNAMIC LOGO FALLBACK CHAIN
+    // =========================================================================
+    function parseOfficialLinks(str) {
+      if (!str) return [];
+      return str.split(';').map(part => {
+        const [label, url] = part.split('|').map(s => (s || '').trim());
+        return label && url ? { label, url } : null;
+      }).filter(Boolean);
+    }
+
+    function extractDomain(links) {
+      const preferred = links.find(l => l.label.toLowerCase().includes('official')) || links[0];
+      if (!preferred) return '';
+      try {
+        return new URL(preferred.url).hostname.replace(/^www\./, '');
+      } catch {
+        return '';
+      }
+    }
+
+    function loadCompanyLogo(company, links) {
+      const img = document.getElementById('drawer-logo');
+      const initials = document.getElementById('drawer-initials');
+      img.classList.add('hidden');
+      initials.classList.remove('hidden');
+      initials.textContent = company.name.slice(0, 2).toUpperCase();
+
+      const domain = extractDomain(links);
+      const candidates = [];
+      if (domain) {
+        candidates.push(`https://logo.clearbit.com/${domain}`);
+        candidates.push(`https://www.google.com/s2/favicons?domain=${domain}&sz=128`);
+      }
+
+      let idx = 0;
+      function tryNext() {
+        if (idx >= candidates.length) {
+          tryWikimediaFallback(company.name, img, initials);
+          return;
+        }
+        const url = candidates[idx++];
+        img.onload = () => {
+          if (img.naturalWidth > 16) {
+            img.classList.remove('hidden');
+            initials.classList.add('hidden');
+          } else {
+            tryNext();
+          }
+        };
+        img.onerror = tryNext;
+        img.src = url;
+      }
+      tryNext();
+    }
+
+    async function tryWikimediaFallback(name, img, initials) {
+      try {
+        const q = encodeURIComponent(`${name} logo`);
+        const res = await fetch(`https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${q}&format=json&origin=*`);
+        if (!res.ok) return;
+        const data = await res.json();
+        const title = data?.query?.search?.[0]?.title;
+        if (!title) return;
+        const imgRes = await fetch(`https://en.wikipedia.org/w/api.php?action=query&titles=${encodeURIComponent(title)}&prop=pageimages&pithumbsize=128&format=json&origin=*`);
+        if (!imgRes.ok) return;
+        const imgData = await imgRes.json();
+        const pages = Object.values(imgData?.query?.pages || {});
+        const thumb = pages[0]?.thumbnail?.source;
+        if (thumb) {
+          img.onload = () => {
+            img.classList.remove('hidden');
+            initials.classList.add('hidden');
+          };
+          img.src = thumb;
+        }
+      } catch {
+        // Keep initials badge
+      }
+    }
+
+    function openDrawer(company) {
+      state.selectedCompany = company;
+      renderMap();
+
+      const drawer = document.getElementById('profile-drawer');
+      const color = SECTOR_COLORS[company.sector] || '#38bdf8';
+
+      document.getElementById('drawer-name').textContent = company.name;
+      document.getElementById('drawer-native').textContent = company.nativeName !== company.name ? company.nativeName : '';
+      document.getElementById('drawer-ticker').textContent = company.ticker;
+      document.getElementById('drawer-country').textContent = company.country;
+
+      const secBadge = document.getElementById('drawer-sector-badge');
+      secBadge.textContent = company.sector;
+      secBadge.style.color = color;
+      secBadge.style.borderColor = `${color}55`;
+      secBadge.style.backgroundColor = `${color}18`;
+
+      document.getElementById('drawer-coords').textContent =
+        `X: ${company.x > 0 ? '+' : ''}${company.x.toFixed(1)}, Y: ${company.y > 0 ? '+' : ''}${company.y.toFixed(1)}`;
+      document.getElementById('drawer-axis-logic').textContent = company.axisLogic;
+
+      document.getElementById('snap-mcap').textContent = formatMarketCap(company.marketCapUSD_B);
+      document.getElementById('snap-price').textContent = company.sharePrice;
+      document.getElementById('snap-pe').textContent = company.peRatio;
+      document.getElementById('snap-div').textContent = company.dividendYield;
+      document.getElementById('snap-roe').textContent = company.roeOrMargin;
+      document.getElementById('drawer-moat').textContent = company.moatSummary;
+
+      const links = parseOfficialLinks(company.officialLinks);
+      const linksEl = document.getElementById('drawer-links');
+      linksEl.innerHTML = '';
+      links.forEach(l => {
+        const a = document.createElement('a');
+        a.href = l.url;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.className = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700/70 transition';
+        a.textContent = `${l.label} ↗`;
+        linksEl.appendChild(a);
+      });
+
+      loadCompanyLogo(company, links);
+      drawer.classList.remove('translate-x-full');
+      drawer.setAttribute('aria-hidden', 'false');
+    }
+
+    function closeDrawer() {
+      const drawer = document.getElementById('profile-drawer');
+      drawer.classList.add('translate-x-full');
+      drawer.setAttribute('aria-hidden', 'true');
+      state.selectedCompany = null;
+      renderMap();
+    }
+
+    // =========================================================================
+    // PAN & ZOOM ENGINE (With Top Toolbar Clearance)
+    // =========================================================================
+    function resetView() {
+      const toolbar = document.getElementById('top-toolbar');
+      const topOffset = toolbar ? toolbar.getBoundingClientRect().height + 16 : 112;
+      const availW = window.innerWidth - 40;
+      const availH = window.innerHeight - topOffset - 36;
+      const fitScale = Math.max(0.42, Math.min(availW / WORLD_SPAN, availH / WORLD_SPAN, 1.35));
+
+      state.transform = {
+        scale: fitScale,
+        x: window.innerWidth / 2,
+        y: topOffset + availH / 2
+      };
+      updateZoomDisplay();
+      renderMap();
+    }
+
+    function updateZoomDisplay() {
+      document.getElementById('zoom-level-text').textContent = `${Math.round(state.transform.scale * 100)}%`;
+    }
+
+    function zoomAt(factor, clientX, clientY) {
+      const newScale = Math.min(5.0, Math.max(0.35, state.transform.scale * factor));
+      const ratio = newScale / state.transform.scale;
+      state.transform.x = clientX - (clientX - state.transform.x) * ratio;
+      state.transform.y = clientY - (clientY - state.transform.y) * ratio;
+      state.transform.scale = newScale;
+      updateZoomDisplay();
+      renderMap();
+    }
+
+    function initInteractions() {
+      const vp = document.getElementById('map-viewport');
+
+      vp.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        state.isDragging = true;
+        state.dragMoved = false;
+        state.dragStart = { x: e.clientX - state.transform.x, y: e.clientY - state.transform.y };
+        vp.classList.add('dragging');
+      });
+
+      window.addEventListener('pointermove', (e) => {
+        if (!state.isDragging) return;
+        const nx = e.clientX - state.dragStart.x;
+        const ny = e.clientY - state.dragStart.y;
+        if (Math.abs(nx - state.transform.x) > 3 || Math.abs(ny - state.transform.y) > 3) {
+          state.dragMoved = true;
+        }
+        state.transform.x = nx;
+        state.transform.y = ny;
+        renderMap();
+      });
+
+      window.addEventListener('pointerup', () => {
+        state.isDragging = false;
+        vp.classList.remove('dragging');
+      });
+
+      vp.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const factor = e.deltaY < 0 ? 1.12 : 0.89;
+        zoomAt(factor, e.clientX, e.clientY);
+      }, { passive: false });
+
+      vp.addEventListener('click', () => {
+        if (!state.dragMoved && state.selectedCompany) closeDrawer();
+      });
+
+      document.getElementById('zoom-in-btn').addEventListener('click', () =>
+        zoomAt(1.25, window.innerWidth / 2, window.innerHeight / 2)
+      );
+      document.getElementById('zoom-out-btn').addEventListener('click', () =>
+        zoomAt(0.8, window.innerWidth / 2, window.innerHeight / 2)
+      );
+      document.getElementById('zoom-reset-btn').addEventListener('click', resetView);
+
+      document.getElementById('size-mode-btn').addEventListener('click', () => {
+        state.sizeMode = state.sizeMode === 'proportional' ? 'uniform' : 'proportional';
+        document.getElementById('size-mode-label').textContent =
+          state.sizeMode === 'proportional' ? 'Proportional Cap' : 'Uniform Dots';
+        renderMap();
+      });
+
+      const searchInput = document.getElementById('search-input');
+      const clearBtn = document.getElementById('clear-search');
+      searchInput.addEventListener('input', (e) => {
+        state.searchQuery = e.target.value;
+        clearBtn.classList.toggle('hidden', !state.searchQuery);
+        renderMap();
+      });
+      clearBtn.addEventListener('click', () => {
+        searchInput.value = '';
+        state.searchQuery = '';
+        clearBtn.classList.add('hidden');
+        renderMap();
+      });
+
+      document.getElementById('refresh-btn').addEventListener('click', syncGoogleSheet);
+      document.getElementById('close-drawer-btn').addEventListener('click', closeDrawer);
+      window.addEventListener('resize', resetView);
+    }
+
+    // =========================================================================
+    // BOOTSTRAP
+    // =========================================================================
+    window.addEventListener('DOMContentLoaded', () => {
+      renderSectorPills();
+      initInteractions();
+      resetView();
+      syncGoogleSheet();
+    });
+  </script>
+</body>
+</html>
